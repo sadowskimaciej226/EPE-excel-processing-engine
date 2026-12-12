@@ -1,0 +1,26 @@
+spring:
+  application:
+    name: EPE-excel-processing-engine
+
+  datasource:
+    url: jdbc:postgresql://localhost:5432/excel_engine
+    username: postgres
+    password: postgres
+    hikari:
+      maximum-pool-size: 8
+
+  flyway:
+    enabled: true
+
+app:
+  processing:
+    cron: "0 0 * * * *"
+    worker-count: 4
+    queue-capacity: 20
+  input-dirs:
+    - ./input/hr
+    - ./input/finance
+    - ./input/sales
+    - ./input/warehouse
+    - ./input/logistics
+
