@@ -7,7 +7,7 @@ import org.springframework.stereotype.Component;
 import java.nio.file.Path;
 
 @Component
-class ExcelProcessingWorker {
+public class ExcelProcessingWorker {
 
     private static final Logger log = LoggerFactory.getLogger(ExcelProcessingWorker.class);
 
