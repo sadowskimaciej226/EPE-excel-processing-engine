@@ -2,6 +2,7 @@ package pl.sadowski.epeexcelprocessingengine;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
@@ -128,6 +129,64 @@ class ProcessingOrchestratorConcurrencyTest {
             releaseWorker.countDown();
 
             firstExecution.get(5, TimeUnit.SECONDS);
+        } finally {
+            releaseWorker.countDown();
+        }
+    }
+
+    @Test
+    @Disabled
+    void shouldExecuteTaskOnCallerThreadWhenExecutorIsSaturated() throws Exception {
+        //given
+        List<Path> files = IntStream.range(0, 4)
+                .mapToObj(i -> Path.of("file-" + i + ".xlsx"))
+                .toList();
+
+        ThreadPoolExecutor threadPoolExecutor = new ThreadPoolExecutor(
+                2,
+                2,
+                0L,
+                TimeUnit.MILLISECONDS,
+                new ArrayBlockingQueue<>(1),
+                Thread.ofPlatform().name("excel-worker", 0).factory(),
+                new ThreadPoolExecutor.CallerRunsPolicy()
+        );
+
+        ProcessingOrchestrator processingOrchestrator1 = new ProcessingOrchestrator(fileDiscoveryService, worker, threadPoolExecutor);
+
+        CountDownLatch workerStarted = new CountDownLatch(2);
+        CountDownLatch releaseWorker = new CountDownLatch(1);
+
+        String callerThreadName = "orchestrator-caller-thread";
+
+        doAnswer(invocation -> {
+            String threadName = Thread.currentThread().getName();
+
+            if (threadName.startsWith("excel-worker")) {
+                workerStarted.countDown();
+
+                if (!releaseWorker.await(5, TimeUnit.SECONDS)) {
+                    throw new AssertionError("Workers were not release in time");
+                }
+            }
+            return null;
+        }).when(worker).process(any(Path.class));
+
+        when(fileDiscoveryService.findExcelFiles()).thenReturn(files);
+
+        try (ExecutorService caller = Executors.newSingleThreadExecutor(Thread.ofPlatform().name(callerThreadName).factory())) {
+            Future<?> execution = caller.submit(processingOrchestrator::processPendingFiles);
+
+            assertTrue(workerStarted.await(5, TimeUnit.SECONDS), "First cycle should start processing");
+            // then
+            verify(worker, timeout(5000))
+                    .process(argThat(file ->
+                            Thread.currentThread().getName().equals(callerThreadName)
+                    ));
+
+            workerStarted.countDown();
+            execution.get(5, TimeUnit.SECONDS);
+
         } finally {
             releaseWorker.countDown();
         }
