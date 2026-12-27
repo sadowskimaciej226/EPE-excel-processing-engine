@@ -16,9 +16,8 @@ public class FileDiscoveryService {
 
     private final List<Path> inputDirectories;
 
-    FileDiscoveryService(@Value("${app.input-dirs}") List<Path> inputDirectories) {
+    FileDiscoveryService(@Value("${app.dirs}") List<Path> inputDirectories) {
         this.inputDirectories = inputDirectories.stream()
-                .map(path -> Path.of(path.toUri()))
                 .toList();
     }
 

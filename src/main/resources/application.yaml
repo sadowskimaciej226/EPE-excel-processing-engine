@@ -14,13 +14,8 @@ spring:
 
 app:
   processing:
-    cron: "0 0 * * * *"
+    cron: "0/10 * * * * *"
     worker-count: 4
     queue-capacity: 20
-  input-dirs:
-    - ./input/hr
-    - ./input/finance
-    - ./input/sales
-    - ./input/warehouse
-    - ./input/logistics
+  dirs: ./input/hr
 

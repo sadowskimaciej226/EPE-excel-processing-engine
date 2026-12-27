@@ -13,7 +13,7 @@ import java.util.concurrent.TimeUnit;
 class ExecutorConfig {
 
     @Bean(destroyMethod = "shutdown")
-    public ExecutorService excelExecutor(
+    public ExecutorService excelExecutor (
             @Value("${app.processing.worker-count}") int workers,
             @Value("${app.processing.queue-capacity}") int queueCapacity) {
         return new ThreadPoolExecutor(
