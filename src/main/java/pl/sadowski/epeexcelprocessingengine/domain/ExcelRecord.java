@@ -1,4 +1,4 @@
-package pl.sadowski.epeexcelprocessingengine.processing;
+package pl.sadowski.epeexcelprocessingengine.domain;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;

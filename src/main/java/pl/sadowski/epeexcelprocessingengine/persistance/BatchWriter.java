@@ -6,7 +6,7 @@ import org.springframework.jdbc.core.BatchPreparedStatementSetter;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
-import pl.sadowski.epeexcelprocessingengine.processing.ExcelRecord;
+import pl.sadowski.epeexcelprocessingengine.domain.ExcelRecord;
 import tools.jackson.databind.ObjectMapper;
 
 import java.sql.PreparedStatement;

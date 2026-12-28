@@ -17,5 +17,7 @@ app:
     cron: "0/10 * * * * *"
     worker-count: 4
     queue-capacity: 20
+    batch:
+      size: 1000
   dirs: ./input/hr
 

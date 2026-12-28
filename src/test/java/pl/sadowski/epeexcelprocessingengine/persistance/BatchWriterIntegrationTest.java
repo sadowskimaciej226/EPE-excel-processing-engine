@@ -11,7 +11,7 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
-import pl.sadowski.epeexcelprocessingengine.processing.ExcelRecord;
+import pl.sadowski.epeexcelprocessingengine.domain.ExcelRecord;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;

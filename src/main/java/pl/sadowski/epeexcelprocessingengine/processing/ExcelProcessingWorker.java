@@ -3,6 +3,7 @@ package pl.sadowski.epeexcelprocessingengine.processing;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
+import pl.sadowski.epeexcelprocessingengine.domain.ExcelRecord;
 import pl.sadowski.epeexcelprocessingengine.persistance.BatchWriter;
 
 import java.nio.file.Path;
