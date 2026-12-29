@@ -1,6 +1,5 @@
 package pl.sadowski.epeexcelprocessingengine.processing;
 
-import org.apache.catalina.Pipeline;
 import org.jspecify.annotations.NonNull;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -15,10 +14,7 @@ import pl.sadowski.epeexcelprocessingengine.processing.batch.PoisonPill;
 
 import java.nio.file.Path;
 import java.util.List;
-import java.util.concurrent.BlockingQueue;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionException;
-import java.util.concurrent.ExecutorService;
+import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.IntStream;
 
@@ -63,6 +59,7 @@ public class ProcessingOrchestrator {
             log.warn("Processing is already running");
             return;
         }
+        batchQueue.clear();
         pipelineState.reset();
 
         try {
@@ -75,7 +72,6 @@ public class ProcessingOrchestrator {
             }
 
             List<CompletableFuture<Void>> consumerTasks = startConsumerTasks();
-
             List<CompletableFuture<Void>> producerTasks = startProducerTasks(foundExcelFiles);
             CompletionException producerFailure = null;
             try {
@@ -84,9 +80,7 @@ public class ProcessingOrchestrator {
             } catch (CompletionException e) {
                 producerFailure = e;
             } finally {
-                for (int i = 0; i < consumerCount; i++) {
-                    batchQueue.put(PoisonPill.INSTANCE);
-                }
+                stopConsuming();
             }
             CompletableFuture.allOf(consumerTasks.toArray(CompletableFuture[]::new))
                     .join();
@@ -100,6 +94,25 @@ public class ProcessingOrchestrator {
             log.error("Interrupted", e);
         } finally {
             running.set(false);
+        }
+    }
+
+    private void stopConsuming() throws InterruptedException {
+        for (int i = 0; i < consumerCount; i++) {
+            while (!pipelineState.isFailed()) {
+                boolean added = batchQueue.offer(
+                        PoisonPill.INSTANCE,
+                        500,
+                        TimeUnit.MILLISECONDS
+                );
+
+                if (added) {
+                    break;
+                }
+                if (pipelineState.isFailed()) {
+                    break;
+                }
+            }
         }
     }
 

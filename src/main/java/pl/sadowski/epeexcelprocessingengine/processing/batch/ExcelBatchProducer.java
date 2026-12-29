@@ -57,7 +57,7 @@ public class ExcelBatchProducer {
                 }
             }
 
-            if (!pipelineState.isFailed()) {
+            if (pipelineState.isFailed()) {
                 throw new IllegalStateException("Pipeline failed");
             }
 
