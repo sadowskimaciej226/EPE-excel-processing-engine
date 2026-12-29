@@ -19,5 +19,6 @@ app:
     queue-capacity: 20
     batch:
       size: 1000
+    consumer-count: 2
   dirs: ./input/hr
 

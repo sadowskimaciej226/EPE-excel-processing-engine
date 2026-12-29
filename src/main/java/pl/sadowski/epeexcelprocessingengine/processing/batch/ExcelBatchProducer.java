@@ -12,17 +12,17 @@ import java.util.List;
 import java.util.concurrent.BlockingQueue;
 
 @Component
-class ExcelBatchProducer {
+public class ExcelBatchProducer {
 
     private static final Logger log = LoggerFactory.getLogger(ExcelBatchProducer.class);
 
     private final ExcelParser excelParser;
-    private final BlockingQueue<ExcelRecordBatch> excelBatchQueue;
+    private final BlockingQueue<BatchMessage> excelBatchQueue;
     private final int batchSize;
 
 
     ExcelBatchProducer(ExcelParser excelParser,
-                       BlockingQueue<ExcelRecordBatch> excelBatchQueue,
+                       BlockingQueue<BatchMessage> excelBatchQueue,
                        @Value( "${app.processing.batch.size:1000}" ) int batchSize) {
         this.excelParser = excelParser;
         this.excelBatchQueue = excelBatchQueue;

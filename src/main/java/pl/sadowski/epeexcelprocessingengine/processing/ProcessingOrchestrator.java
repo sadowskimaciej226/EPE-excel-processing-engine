@@ -1,16 +1,24 @@
 package pl.sadowski.epeexcelprocessingengine.processing;
 
+import org.jspecify.annotations.NonNull;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import pl.sadowski.epeexcelprocessingengine.discovery.FileDiscoveryService;
+import pl.sadowski.epeexcelprocessingengine.processing.batch.BatchMessage;
+import pl.sadowski.epeexcelprocessingengine.processing.batch.ExcelBatchConsumer;
+import pl.sadowski.epeexcelprocessingengine.processing.batch.PoisonPill;
 
 import java.nio.file.Path;
 import java.util.List;
+import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.stream.IntStream;
 
 @Service
 public class ProcessingOrchestrator {
@@ -19,18 +27,32 @@ public class ProcessingOrchestrator {
 
     private final FileDiscoveryService fileDiscoveryService;
     private final ExcelProcessingWorker worker;
-    private final ExecutorService executor;
+    private final ExcelBatchConsumer batchConsumer;
+
+    private final ExecutorService producerExecutor;
+    private final ExecutorService consumerExecutor;
+
+    private final BlockingQueue<BatchMessage> batchQueue;
+    private final int consumerCount;
 
     private final AtomicBoolean running = new AtomicBoolean(false);
 
-
     public ProcessingOrchestrator(FileDiscoveryService fileDiscoveryService,
-                                  ExcelProcessingWorker excelProcessingWorker,
-                                  @Qualifier("excelExecutor") ExecutorService executor) {
+                                  ExcelProcessingWorker worker,
+                                  ExcelBatchConsumer batchConsumer,
+                                  @Qualifier("producerExecutor") ExecutorService producerExecutor,
+                                  @Qualifier("consumerExecutor") ExecutorService consumerExecutor,
+                                  BlockingQueue<BatchMessage> batchQueue,
+                                  @Value("${app.processing.consumer-count}") int consumerCount) {
         this.fileDiscoveryService = fileDiscoveryService;
-        this.worker = excelProcessingWorker;
-        this.executor = executor;
+        this.worker = worker;
+        this.batchConsumer = batchConsumer;
+        this.producerExecutor = producerExecutor;
+        this.consumerExecutor = consumerExecutor;
+        this.batchQueue = batchQueue;
+        this.consumerCount = consumerCount;
     }
+
 
     public void processPendingFiles() {
         if (!running.compareAndSet(false, true)) {
@@ -39,27 +61,66 @@ public class ProcessingOrchestrator {
         }
 
         try {
-            List<Path> excelFiles = fileDiscoveryService.findExcelFiles();
+            List<Path> foundExcelFiles = fileDiscoveryService.findExcelFiles();
 
-            log.info("Found {} excel files", excelFiles.size());
+            log.info("Found {} Excel files", foundExcelFiles.size());
 
-            List<CompletableFuture<Void>> tasks = excelFiles.stream()
-                    .map(file -> CompletableFuture.runAsync(
-                            () -> worker.process(file),
-                            executor
-                    ).whenComplete((result, throwable) -> {
-                        if (throwable != null) {
-                            log.error("Error while processing file: {}", file, throwable);
-                        }
+            if (foundExcelFiles.isEmpty()) {
+                return;
+            }
 
-                    }))
-                    .toList();
+            List<CompletableFuture<Void>> consumerTasks = startConsumerTasks();
 
-            CompletableFuture.allOf(
-                    tasks.toArray(CompletableFuture[]::new)
-            ).join();
+            List<CompletableFuture<Void>> producerTasks = startProducerTasks(foundExcelFiles);
+            CompletionException producerFailure = null;
+            try {
+                CompletableFuture.allOf(producerTasks.toArray(CompletableFuture[]::new))
+                        .join();
+            } catch (CompletionException e) {
+                producerFailure = e;
+            } finally {
+                for (int i = 0; i < consumerCount; i++) {
+                    batchQueue.put(PoisonPill.INSTANCE);
+                }
+            }
+            CompletableFuture.allOf(consumerTasks.toArray(CompletableFuture[]::new))
+                    .join();
+
+            if (producerFailure != null) {
+                throw producerFailure;
+            }
+            log.info("Finished processing");
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            log.error("Interrupted", e);
         } finally {
             running.set(false);
         }
+    }
+
+    private @NonNull List<CompletableFuture<Void>> startProducerTasks(List<Path> foundExcelFiles) {
+        return foundExcelFiles.stream()
+                .map(file -> CompletableFuture.runAsync(() -> {
+                    try {
+                        worker.process(file, null);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        throw new CompletionException(e);
+                    }
+                }, producerExecutor))
+                .toList();
+    }
+
+    private @NonNull List<CompletableFuture<Void>> startConsumerTasks() {
+        return IntStream.range(0, consumerCount)
+                .mapToObj(i -> CompletableFuture.runAsync(() -> {
+                    try {
+                        batchConsumer.consume();
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        throw new CompletionException(e);
+                    }
+                }, consumerExecutor))
+                .toList();
     }
 }
