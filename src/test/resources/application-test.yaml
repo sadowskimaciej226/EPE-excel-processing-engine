@@ -1,0 +1,23 @@
+spring:
+  datasource:
+    hikari:
+      maximum-pool-size: 8
+
+  flyway:
+    enabled: true
+
+  task:
+    scheduling:
+      enabled: false
+
+app:
+  processing:
+    cron: "-"
+
+    worker-count: 4
+    queue-capacity: 1
+    batch:
+      size: 2
+    consumer-count: 2
+
+  dirs: ./target/test-input

@@ -6,7 +6,7 @@ import pl.sadowski.epeexcelprocessingengine.processing.batch.ExcelBatchProducer;
 import java.nio.file.Path;
 
 @Component
-public class ExcelProcessingWorker {
+class ExcelProcessingWorker {
 
     private final ExcelBatchProducer excelBatchProducer;
 

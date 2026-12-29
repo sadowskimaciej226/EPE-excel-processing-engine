@@ -9,7 +9,7 @@ import java.nio.file.Path;
 import java.time.OffsetDateTime;
 
 @Repository
-public class JdbcProcessingJobRepository implements ProcessingJobRepository {
+class JdbcProcessingJobRepository implements ProcessingJobRepository {
 
     private final JdbcTemplate jdbcTemplate;
 

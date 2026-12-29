@@ -4,7 +4,7 @@ import pl.sadowski.epeexcelprocessingengine.domain.ProcessingJob;
 
 import java.nio.file.Path;
 
-public interface ProcessingJobRepository {
+interface ProcessingJobRepository {
 
     ProcessingJob create(Path file, String fileHash);
 
