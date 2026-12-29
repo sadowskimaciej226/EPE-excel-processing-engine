@@ -1,5 +1,6 @@
 package pl.sadowski.epeexcelprocessingengine.processing;
 
+import org.apache.catalina.Pipeline;
 import org.jspecify.annotations.NonNull;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -9,6 +10,7 @@ import org.springframework.stereotype.Service;
 import pl.sadowski.epeexcelprocessingengine.discovery.FileDiscoveryService;
 import pl.sadowski.epeexcelprocessingengine.processing.batch.BatchMessage;
 import pl.sadowski.epeexcelprocessingengine.processing.batch.ExcelBatchConsumer;
+import pl.sadowski.epeexcelprocessingengine.processing.batch.PipelineState;
 import pl.sadowski.epeexcelprocessingengine.processing.batch.PoisonPill;
 
 import java.nio.file.Path;
@@ -33,6 +35,7 @@ public class ProcessingOrchestrator {
     private final ExecutorService consumerExecutor;
 
     private final BlockingQueue<BatchMessage> batchQueue;
+    private final PipelineState pipelineState;
     private final int consumerCount;
 
     private final AtomicBoolean running = new AtomicBoolean(false);
@@ -42,7 +45,7 @@ public class ProcessingOrchestrator {
                                   ExcelBatchConsumer batchConsumer,
                                   @Qualifier("producerExecutor") ExecutorService producerExecutor,
                                   @Qualifier("consumerExecutor") ExecutorService consumerExecutor,
-                                  BlockingQueue<BatchMessage> batchQueue,
+                                  BlockingQueue<BatchMessage> batchQueue, PipelineState pipelineState,
                                   @Value("${app.processing.consumer-count}") int consumerCount) {
         this.fileDiscoveryService = fileDiscoveryService;
         this.worker = worker;
@@ -50,6 +53,7 @@ public class ProcessingOrchestrator {
         this.producerExecutor = producerExecutor;
         this.consumerExecutor = consumerExecutor;
         this.batchQueue = batchQueue;
+        this.pipelineState = pipelineState;
         this.consumerCount = consumerCount;
     }
 
@@ -59,6 +63,7 @@ public class ProcessingOrchestrator {
             log.warn("Processing is already running");
             return;
         }
+        pipelineState.reset();
 
         try {
             List<Path> foundExcelFiles = fileDiscoveryService.findExcelFiles();

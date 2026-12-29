@@ -10,6 +10,7 @@ import pl.sadowski.epeexcelprocessingengine.processing.ExcelParser;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.TimeUnit;
 
 @Component
 public class ExcelBatchProducer {
@@ -19,14 +20,16 @@ public class ExcelBatchProducer {
     private final ExcelParser excelParser;
     private final BlockingQueue<BatchMessage> excelBatchQueue;
     private final int batchSize;
+    private final PipelineState pipelineState;
 
 
     ExcelBatchProducer(ExcelParser excelParser,
                        BlockingQueue<BatchMessage> excelBatchQueue,
-                       @Value( "${app.processing.batch.size:1000}" ) int batchSize) {
+                       @Value( "${app.processing.batch.size:1000}" ) int batchSize, PipelineState pipelineState) {
         this.excelParser = excelParser;
         this.excelBatchQueue = excelBatchQueue;
         this.batchSize = batchSize;
+        this.pipelineState = pipelineState;
     }
 
     public void produce(Path file, Long jobId) throws InterruptedException {
@@ -42,7 +45,21 @@ public class ExcelBatchProducer {
 
             ExcelRecordBatch excelRecordBatch = new ExcelRecordBatch(jobId, batch);
 
-            excelBatchQueue.put(excelRecordBatch);
+            while (!pipelineState.isFailed()) {
+                boolean added = excelBatchQueue.offer(
+                        excelRecordBatch,
+                        500,
+                        TimeUnit.MILLISECONDS
+                );
+
+                if (added) {
+                    break;
+                }
+            }
+
+            if (!pipelineState.isFailed()) {
+                throw new IllegalStateException("Pipeline failed");
+            }
 
             log.debug("Produced batch of {} records for job {}", batch.size(), jobId);
         }
