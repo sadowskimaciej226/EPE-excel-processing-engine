@@ -7,6 +7,9 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import pl.sadowski.epeexcelprocessingengine.discovery.FileDiscoveryService;
+import pl.sadowski.epeexcelprocessingengine.domain.ProcessingJob;
+import pl.sadowski.epeexcelprocessingengine.domain.ProcessingStatus;
+import pl.sadowski.epeexcelprocessingengine.persistance.JdbcProcessingJobRepository;
 import pl.sadowski.epeexcelprocessingengine.processing.batch.BatchMessage;
 import pl.sadowski.epeexcelprocessingengine.processing.batch.ExcelBatchConsumer;
 import pl.sadowski.epeexcelprocessingengine.processing.batch.PipelineState;
@@ -14,6 +17,7 @@ import pl.sadowski.epeexcelprocessingengine.processing.batch.PoisonPill;
 
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.IntStream;
@@ -27,6 +31,9 @@ public class ProcessingOrchestrator {
     private final ExcelProcessingWorker worker;
     private final ExcelBatchConsumer batchConsumer;
 
+    private final FileHashService fileHashService;
+    private final JdbcProcessingJobRepository processingJobRepository;
+
     private final ExecutorService producerExecutor;
     private final ExecutorService consumerExecutor;
 
@@ -38,7 +45,7 @@ public class ProcessingOrchestrator {
 
     public ProcessingOrchestrator(FileDiscoveryService fileDiscoveryService,
                                   ExcelProcessingWorker worker,
-                                  ExcelBatchConsumer batchConsumer,
+                                  ExcelBatchConsumer batchConsumer, FileHashService fileHashService, JdbcProcessingJobRepository processingJobRepository,
                                   @Qualifier("producerExecutor") ExecutorService producerExecutor,
                                   @Qualifier("consumerExecutor") ExecutorService consumerExecutor,
                                   BlockingQueue<BatchMessage> batchQueue, PipelineState pipelineState,
@@ -46,6 +53,8 @@ public class ProcessingOrchestrator {
         this.fileDiscoveryService = fileDiscoveryService;
         this.worker = worker;
         this.batchConsumer = batchConsumer;
+        this.fileHashService = fileHashService;
+        this.processingJobRepository = processingJobRepository;
         this.producerExecutor = producerExecutor;
         this.consumerExecutor = consumerExecutor;
         this.batchQueue = batchQueue;
@@ -95,6 +104,29 @@ public class ProcessingOrchestrator {
         } finally {
             running.set(false);
         }
+    }
+
+    private Optional<ProcessingJob> prepareJob(Path file) {
+        String hash = fileHashService.calculateSha256(file);
+
+        Optional<ProcessingJob> created = processingJobRepository.createIfAbsent(file, hash);
+
+        ProcessingJob processingJob = created.orElseGet(() ->
+                processingJobRepository.findByHash(hash).orElseThrow());
+
+        if (processingJob.status() == ProcessingStatus.PROCESSING
+                || processingJob.status() == ProcessingStatus.COMPLETED) {
+            log.info("Skipping processing file {} with status {}", file, processingJob.status());
+            return Optional.empty();
+        }
+
+        if (!processingJobRepository.tryStart(processingJob.id())) {
+            log.info("Could not acquire processing job for file {}", file);
+            return Optional.empty();
+        }
+        return Optional.of(processingJob);
+
+
     }
 
     private void stopConsuming() throws InterruptedException {

@@ -3,6 +3,7 @@ package pl.sadowski.epeexcelprocessingengine.processing;
 import org.apache.poi.ss.usermodel.*;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.RepeatedTest;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -13,14 +14,19 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
+import pl.sadowski.epeexcelprocessingengine.domain.ProcessingJob;
+import pl.sadowski.epeexcelprocessingengine.persistance.JdbcProcessingJobRepository;
 
 import java.io.OutputStream;
 import java.math.BigDecimal;
 import java.nio.file.*;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Optional;
+import java.util.concurrent.*;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.*;
 
 @SpringBootTest
 @ActiveProfiles("test")
@@ -46,6 +52,9 @@ class ExcelProcessingIT {
 
     @Autowired
     private ProcessingOrchestrator orchestrator;
+
+    @Autowired
+    private JdbcProcessingJobRepository processingJobRepository;
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
@@ -126,6 +135,68 @@ class ExcelProcessingIT {
             try (OutputStream output = Files.newOutputStream(file)) {
                 workbook.write(output);
             }
+        }
+    }
+
+    @Test
+    void shouldCreateProcessingJobOnlyOnceForSameHash() {
+        // given
+        Path file = Path.of("test-file.xlsx");
+        String hash = "a".repeat(64);
+
+        // when
+        Optional<ProcessingJob> first =
+                processingJobRepository.createIfAbsent(file, hash);
+
+        Optional<ProcessingJob> second =
+                processingJobRepository.createIfAbsent(file, hash);
+
+        // then
+        assertTrue(first.isPresent());
+        assertTrue(second.isEmpty());
+
+        assertEquals(first.get().id(),
+                processingJobRepository.findByHash(hash).orElseThrow().id());
+    }
+
+    @Test
+    void shouldAllowOnlyOneThreadToStartProcessingJob() throws Exception {
+        // given
+        String hash = "b".repeat(64);
+
+        ProcessingJob job = processingJobRepository
+                .createIfAbsent(Path.of("concurrent-test.xlsx"), hash)
+                .orElseThrow();
+
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+
+        try {
+            // when
+            Callable<Boolean> task = () -> {
+                ready.countDown();
+                start.await();
+                return processingJobRepository.tryStart(job.id());
+            };
+
+            Future<Boolean> first = executor.submit(task);
+            Future<Boolean> second = executor.submit(task);
+
+            assertTrue(ready.await(5, TimeUnit.SECONDS));
+
+            start.countDown();
+
+            boolean firstResult = first.get(5, TimeUnit.SECONDS);
+            boolean secondResult = second.get(5, TimeUnit.SECONDS);
+
+            // then
+            assertNotEquals(firstResult, secondResult);
+
+        } finally {
+            start.countDown();
+            executor.shutdownNow();
         }
     }
 }

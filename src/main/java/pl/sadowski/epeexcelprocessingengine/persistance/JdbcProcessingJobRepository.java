@@ -7,9 +7,11 @@ import pl.sadowski.epeexcelprocessingengine.domain.ProcessingJob;
 import pl.sadowski.epeexcelprocessingengine.domain.ProcessingStatus;
 import java.nio.file.Path;
 import java.time.OffsetDateTime;
+import java.util.List;
+import java.util.Optional;
 
 @Repository
-class JdbcProcessingJobRepository implements ProcessingJobRepository {
+public class JdbcProcessingJobRepository implements ProcessingJobRepository {
 
     private final JdbcTemplate jdbcTemplate;
 
@@ -32,7 +34,7 @@ class JdbcProcessingJobRepository implements ProcessingJobRepository {
             );
 
     @Override
-    public ProcessingJob create(Path file, String fileHash) {
+    public Optional<ProcessingJob> createIfAbsent(Path file, String fileHash) {
         Path normalizedPath = file.toAbsolutePath().normalize();
 
         String sql = """
@@ -43,10 +45,11 @@ class JdbcProcessingJobRepository implements ProcessingJobRepository {
                     status
                 )
                 VALUES (?, ?, ?, ?)
+                ON CONFLICT (file_hash) DO NOTHING
                 RETURNING *
                 """;
 
-        return jdbcTemplate.queryForObject(
+        List<ProcessingJob> jobs = jdbcTemplate.query(
                 sql,
                 ROW_MAPPER,
                 normalizedPath.toString(),
@@ -54,39 +57,41 @@ class JdbcProcessingJobRepository implements ProcessingJobRepository {
                 fileHash,
                 ProcessingStatus.PENDING.name()
         );
+
+        return jobs.stream().findFirst();
     }
 
     @Override
-    public boolean isAlreadyCompleted(String fileHash) {
+    public boolean tryStart(Long jobId) {
         String sql = """
-                SELECT EXISTS (
-                    SELECT 1
-                    FROM processing_job
-                    WHERE file_hash = ?
-                      AND status = 'COMPLETED'
-                )
-                """;
+            UPDATE processing_job
+            SET status = 'PROCESSING',
+                started_at = CURRENT_TIMESTAMP,
+                finished_at = NULL,
+                records_processed = 0,
+                error_message = NULL
+            WHERE id = ?
+              AND status IN ('PENDING', 'FAILED')
+            """;
 
-        Boolean result = jdbcTemplate.queryForObject(
+        return jdbcTemplate.update(sql, jobId) == 1;
+    }
+
+    @Override
+    public Optional<ProcessingJob> findByHash(String fileHash) {
+        String sql = """
+            SELECT *
+            FROM processing_job
+            WHERE file_hash = ?
+            """;
+
+        List<ProcessingJob> jobs = jdbcTemplate.query(
                 sql,
-                Boolean.class,
+                ROW_MAPPER,
                 fileHash
         );
 
-        return Boolean.TRUE.equals(result);
-    }
-
-    @Override
-    public void markAsProcessing(Long jobId) {
-        String sql = """
-                UPDATE processing_job
-                SET status = 'PROCESSING',
-                    started_at = CURRENT_TIMESTAMP
-                WHERE id = ?
-                  AND status = 'PENDING'
-                """;
-
-        updateStatus(sql, jobId);
+        return jobs.stream().findFirst();
     }
 
     @Override
@@ -117,11 +122,6 @@ class JdbcProcessingJobRepository implements ProcessingJobRepository {
                 """;
 
         int updated = jdbcTemplate.update(sql, errorMessage, jobId);
-        verifyUpdate(updated, jobId);
-    }
-
-    private void updateStatus(String sql, Long jobId) {
-        int updated = jdbcTemplate.update(sql, jobId);
         verifyUpdate(updated, jobId);
     }
 

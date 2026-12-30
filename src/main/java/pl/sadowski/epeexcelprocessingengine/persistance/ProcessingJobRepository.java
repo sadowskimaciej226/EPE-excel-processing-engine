@@ -3,14 +3,15 @@ package pl.sadowski.epeexcelprocessingengine.persistance;
 import pl.sadowski.epeexcelprocessingengine.domain.ProcessingJob;
 
 import java.nio.file.Path;
+import java.util.Optional;
 
 interface ProcessingJobRepository {
 
-    ProcessingJob create(Path file, String fileHash);
+    Optional<ProcessingJob> findByHash(String fileHash);
 
-    boolean isAlreadyCompleted(String fileHash);
+    Optional<ProcessingJob> createIfAbsent(Path file, String fileHash);
 
-    void markAsProcessing(Long jobId);
+    boolean tryStart(Long jobId);
 
     void markAsCompleted(Long jobId, long recordsProcessed);
 

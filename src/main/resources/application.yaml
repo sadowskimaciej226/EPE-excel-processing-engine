@@ -14,7 +14,7 @@ spring:
 
 app:
   processing:
-    cron: "0/10 * * * * *"
+    cron: "*/50 * * * * *"
     worker-count: 4
     queue-capacity: 20
     batch:
